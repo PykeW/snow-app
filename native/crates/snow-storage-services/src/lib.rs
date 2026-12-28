@@ -60,6 +60,8 @@ mod file_review_annotations;
 mod image_library;
 mod mcp_lsp;
 mod memos;
+mod private_sync;
+pub use private_sync::private_sync_store;
 mod process_start_time;
 mod process_sampling_log;
 mod processes;

@@ -239,7 +239,10 @@ const resolveRemoteRoleContext = async (
   }
 };
 
-export const registerChatHandlers = (native: NativeBridge): void => {
+export const registerChatHandlers = (
+  native: NativeBridge,
+  applyingHistory: ReadonlySet<string>,
+): ((conversationId: string) => boolean) => {
   type Owner = {
     sender: WebContents;
     requests: Set<RequestLease>;
@@ -247,6 +250,7 @@ export const registerChatHandlers = (native: NativeBridge): void => {
   };
   type RequestLease = {
     id: string;
+    conversationId?: string;
     owner: Owner;
     orphaned: boolean;
     settled: boolean;
@@ -345,8 +349,13 @@ export const registerChatHandlers = (native: NativeBridge): void => {
       const normalizedRequest = normalizeResponsesApiRequest(request);
       const normalizedStreamId = normalizeCreateResponseStreamId(streamId);
       const lease = track(event.sender, normalizedStreamId);
+      lease.conversationId = normalizedRequest.conversationId?.trim();
 
       try {
+        // This gate is held only for the local history transaction, never for network I/O.
+        if (lease.conversationId && applyingHistory.has(lease.conversationId)) {
+          throw new Error("正在更新本机会话历史，请稍后重试。");
+        }
         const remoteRoleContext = await resolveRemoteRoleContext(
           normalizedRequest.directoryId,
           native,
@@ -445,4 +454,11 @@ export const registerChatHandlers = (native: NativeBridge): void => {
     });
     return native.abortResponseStream(normalizedStreamId);
   });
+
+  return (conversationId) => {
+    for (const lease of requests.values()) {
+      if (lease.conversationId === conversationId) return true;
+    }
+    return false;
+  };
 };

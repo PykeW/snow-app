@@ -31,6 +31,7 @@ import { registerPetHandlers } from "./handlers/petHandlers";
 import { registerProcessHandlers } from "./handlers/processHandlers";
 import { registerRemoteControlHandlers } from "./handlers/remoteControlHandlers";
 import { registerRepoWikiHandlers } from "./handlers/repoWikiHandlers";
+import { registerPrivateSyncHandlers } from "./handlers/privateSyncHandlers";
 
 export const registerIpcHandlers = (native: NativeBridge): void => {
   registerPtyHandlers();
@@ -38,7 +39,9 @@ export const registerIpcHandlers = (native: NativeBridge): void => {
   registerNativeHandlers(native);
   registerAppLockHandlers(native);
   registerApiConfigHandlers(native);
-  registerChatHandlers(native);
+  const applyingHistory = new Set<string>();
+  const hasRequest = registerChatHandlers(native, applyingHistory);
+  registerPrivateSyncHandlers(native, hasRequest, applyingHistory);
   registerPromptOptimizationHandlers(native);
   registerConfigHandlers(native);
   registerConversationHandlers(native);

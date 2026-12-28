@@ -27,6 +27,7 @@ import { petApi } from "./modules/petApi";
 import { remoteControlApi } from "./modules/remoteControlApi";
 import { promptOptimizationApi } from "./modules/promptOptimizationApi";
 import { repoWikiApi } from "./modules/repoWikiApi";
+import { privateSyncApi } from "./modules/privateSyncApi";
 
 export type * from "./types";
 
@@ -60,6 +61,7 @@ const api = {
   ...remoteControlApi,
   ...promptOptimizationApi,
   ...repoWikiApi,
+  ...privateSyncApi,
 };
 
 contextBridge.exposeInMainWorld("snow", api);

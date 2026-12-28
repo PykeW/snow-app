@@ -4063,6 +4063,8 @@ export type NativeBridge = ImageGenerationNativeApi & {
     format: string,
     groupByDay: boolean,
   ) => Promise<AppLogExportFile[]>;
+  /** Private Sync uses a separate history protocol, not the lossy JSON import. */
+  privateSyncStore: (requestJson: string) => Promise<string>;
   exportConversation: (
     conversationId: string,
     format: string,

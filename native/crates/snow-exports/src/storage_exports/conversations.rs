@@ -1023,3 +1023,10 @@ pub async fn import_conversation(directory_id: String, file_path: String) -> nap
     .await
     .map_err(map_spawn_error)?
 }
+
+#[napi]
+pub async fn private_sync_store(request_json: String) -> napi::Result<String> {
+    tokio::task::spawn_blocking(move || crate::storage::private_sync_store(request_json))
+        .await
+        .map_err(map_spawn_error)?
+}

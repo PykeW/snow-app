@@ -38,6 +38,7 @@ import { AutoDismissNotice } from "../AutoDismissNotice";
 import { AppLockSettingsSection } from "./AppLockSettingsSection";
 import { ApiSettingsHintIcon } from "./apiSettings/ApiSettingsFieldLabel";
 import { BackupSettingsSection } from "./BackupSettingsSection";
+import { PrivateSyncSection } from "./PrivateSyncSection";
 import { ChangelogSection } from "./ChangelogSection";
 import {
   clearGeneralSettingsTab,
@@ -2870,6 +2871,7 @@ export function GeneralSettingsPanel(): React.JSX.Element {
 
       {/* 存储与资源：数据备份（本地目录 / R2 / COS / OSS，内容寻址分块去重） */}
       {activeTab === "storage" && <BackupSettingsSection />}
+      {activeTab === "storage" && <PrivateSyncSection />}
 
       {/* 存储与资源：优化与缓存（展开后优化磁盘占用 / 清空应用缓存） */}
       {activeTab === "storage" && (

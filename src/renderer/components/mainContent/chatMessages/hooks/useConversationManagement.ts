@@ -3,7 +3,7 @@ import {
   reportSubAgentParentError,
   stopSubAgentParentTask,
 } from "./subAgentParentInbox";
-import { useCallback, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type {
   ConversationContextValue,
   ConversationSessionState,
@@ -126,132 +126,180 @@ export const useConversationManagement = (
   /** 会话面板发起的按会话加载（不切换主视图）：与选择路径各自的在途表隔离。 */
   const scopeLoadPromisesRef = useRef(new Map<string, Promise<void>>());
 
-  /**
-   * 为指定会话加载初始历史，但不切换主视图（右侧面板的会话面板使用）。
-   * - 已加载过（内存中标记已完成初始历史，或已有实时消息）直接返回；
-   * - 否则拉取首页消息 + 会话记录 + 会话模式，写入该会话的内存态；
-   * - 不写主视图的选择态（isLoadingInitialHistory / 模式显示态 / 队列镜像的
-   *   激活语义），也不做文件变更统计的历史重建（面板只做只读展示）。
-   */
+  // setSessions 可能延迟执行，也可能因本地刚开始发送而跳过。只有 React 真正
+  // 提交了对应页才确认同步；不要在可重复执行的 updater 内结算 Promise 或写 ref。
+  const syncWrites = useRef(new Set<(mounted: boolean) => void>());
+  const [syncWriteVersion, setSyncWriteVersion] = useState(0);
+  useLayoutEffect(() => {
+    for (const finish of syncWrites.current) finish(true);
+    syncWrites.current.clear();
+  }, [syncWriteVersion]);
+  useLayoutEffect(
+    () => () => {
+      for (const finish of syncWrites.current) finish(false);
+      syncWrites.current.clear();
+    },
+    [],
+  );
+
+  /** 面板和同步共用首页读取；只有同步携带写入守卫，不选择会话、不触发用户 hook。 */
+  const loadScopePage = useCallback(
+    async (
+      trimmedId: string,
+      directoryId?: string,
+      canApply?: () => boolean,
+    ): Promise<boolean | "foreign"> => {
+      const loadModes =
+        !canApply || !ctx.sessionsRefData.current.has(trimmedId);
+      const [page, record, storedModes] = await Promise.all([
+        window.snow.listChatMessagesPaginated(
+          trimmedId,
+          "",
+          resolveAdaptivePageSize(),
+        ),
+        window.snow.getChatConversation(trimmedId),
+        loadModes
+          ? window.snow.getConversationModes(trimmedId).catch(() => null)
+          : null,
+      ]);
+      if (canApply) {
+        if (!record || !canApply()) return false;
+        // 冷面板可能尚无目录镜像。确认属于其他目录的通知不应占用本会话的重试。
+        if (record.directoryId !== directoryId) return "foreign";
+      }
+      const targetDirId = directoryId ?? record?.directoryId ?? ctx.directoryId;
+      const messages = buildConversationMessages(page.items);
+      const messageRecords = toMessageRecordRefs(page.items);
+      if (!canApply || !ctx.sessionsRefData.current.has(trimmedId)) {
+        ctx.ensureSession(trimmedId, targetDirId);
+        const ref = ctx.sessionsRefData.current.get(trimmedId);
+        if (ref && storedModes) {
+          ref.goalMode = storedModes.goalMode ?? ref.goalMode;
+          ref.worktreeMode = storedModes.worktreeMode ?? ref.worktreeMode;
+          ref.workflowMode = storedModes.workflowMode ?? ref.workflowMode;
+          ref.swarmMode = storedModes.swarmMode ?? ref.swarmMode;
+          ref.goalModeTokenBudget =
+            storedModes.goalModeTokenBudget ?? ref.goalModeTokenBudget;
+        } else if (ref) {
+          ref.goalMode =
+            ref.goalMode ?? ctx.globalModeDefaultsRef.current.goalMode;
+        }
+      }
+      ctx.setSessions((prev) => {
+        const existing = prev[trimmedId];
+        // ensureSession 产生的空占位也标为已加载，面板首读只能以已有内容或运行态为准。
+        if (
+          canApply
+            ? !canApply() ||
+              existing?.isPaused ||
+              existing?.isAborting ||
+              existing?.isStreaming ||
+              existing?.isLoadingOlderMessages ||
+              (existing?.directoryId && existing.directoryId !== directoryId)
+            : existing &&
+              (existing.messages.length > 0 ||
+                existing.isStreaming ||
+                ctx.sessionsRefData.current.get(trimmedId)?.isSending)
+        ) {
+          return prev;
+        }
+        return {
+          ...prev,
+          [trimmedId]: {
+            messages,
+            messageRecords,
+            summary: record?.summary || record?.title || "",
+            isStreaming: false,
+            isAborting: existing?.isAborting ?? false,
+            isPaused: existing?.isPaused ?? false,
+            isLoadingOlderMessages: false,
+            hasMoreMessages: page.hasMore,
+            isInitialHistoryLoaded: true,
+            lastAccessedAt: Date.now(),
+            tokenUsage:
+              tokenUsageFromMessageRecords(page.items) ??
+              existing?.tokenUsage ??
+              null,
+            directoryId: existing?.directoryId ?? targetDirId,
+            hasNewContent: false,
+            forkedFromConversationId:
+              record?.forkedFromConversationId || undefined,
+            forkMessageCount: record?.forkMessageCount || undefined,
+            streamTokenCount: existing?.streamTokenCount ?? 0,
+            streamElapsedMs: existing?.streamElapsedMs ?? 0,
+            streamTtftMs: existing?.streamTtftMs ?? 0,
+            runTtftMs: existing?.runTtftMs ?? 0,
+            runTtftSumMs: existing?.runTtftSumMs ?? 0,
+            runRequestCount: existing?.runRequestCount ?? 0,
+            baselineCheckpointId: canApply
+              ? page.checkpointIds[0]
+              : (page.checkpointIds[0] ?? existing?.baselineCheckpointId),
+            streamStartedAt: existing?.streamStartedAt ?? 0,
+            runTokenUsage: existing?.runTokenUsage ?? null,
+            conversationTokenUsage: existing?.conversationTokenUsage ?? {
+              inputTokens: record?.runInputTokens ?? 0,
+              outputTokens: record?.runOutputTokens ?? 0,
+              cacheCreationInputTokens:
+                record?.runCacheCreationInputTokens ?? 0,
+              cacheReadInputTokens: record?.runCacheReadInputTokens ?? 0,
+            },
+            lastRunDurationMs: record?.lastRunDurationMs ?? 0,
+            conversationTtftSumMs: record?.runTtftSumMs ?? 0,
+            conversationRequestCount: record?.runRequestCount ?? 0,
+          },
+        };
+      });
+      if (!canApply) return true;
+      return new Promise<boolean>((resolve) => {
+        syncWrites.current.add((mounted) => {
+          const applied =
+            mounted &&
+            canApply() &&
+            ctx.sessionsRef.current[trimmedId]?.messageRecords ===
+              messageRecords;
+          if (applied) {
+            const ref = ctx.sessionsRefData.current.get(trimmedId);
+            if (ref) ref.checkpointIds = page.checkpointIds;
+            ctx.setConversationVersion((version) => version + 1);
+          }
+          resolve(applied);
+        });
+        setSyncWriteVersion((version) => version + 1);
+      });
+    },
+    [ctx],
+  );
+
+  /** 普通会话面板仍复用缓存和在途请求，失败时静默显示空列表。 */
   const loadConversationScope = useCallback(
     async (conversationId: string, directoryId?: string): Promise<void> => {
       const trimmedId = conversationId.trim();
-      if (!trimmedId) {
-        return;
-      }
+      if (!trimmedId) return;
       const cached = ctx.sessionsRef.current[trimmedId];
-      if (cached?.isInitialHistoryLoaded) {
+      if (
+        cached &&
+        (cached.isInitialHistoryLoaded || cached.messages.length > 0)
+      ) {
+        if (!cached.isInitialHistoryLoaded)
+          ctx.updateSessionField(trimmedId, "isInitialHistoryLoaded", true);
         ctx.updateSessionField(trimmedId, "lastAccessedAt", Date.now());
         return;
       }
-      if (cached && cached.messages.length > 0) {
-        ctx.updateSessionField(trimmedId, "isInitialHistoryLoaded", true);
-        ctx.updateSessionField(trimmedId, "lastAccessedAt", Date.now());
-        return;
+      const loads = scopeLoadPromisesRef.current;
+      const inFlight = loads.get(trimmedId);
+      if (inFlight) return inFlight;
+      const load = loadScopePage(trimmedId, directoryId).then(
+        () => {},
+        () => {},
+      );
+      loads.set(trimmedId, load);
+      try {
+        await load;
+      } finally {
+        if (loads.get(trimmedId) === load) loads.delete(trimmedId);
       }
-      const inFlight = scopeLoadPromisesRef.current.get(trimmedId);
-      if (inFlight) {
-        await inFlight;
-        return;
-      }
-
-      const loadPromise = (async () => {
-        try {
-          const [page, record, storedModes] = await Promise.all([
-            window.snow.listChatMessagesPaginated(
-              trimmedId,
-              "",
-              resolveAdaptivePageSize(),
-            ),
-            window.snow.getChatConversation(trimmedId),
-            window.snow.getConversationModes(trimmedId).catch(() => null),
-          ]);
-          const defaults = ctx.globalModeDefaultsRef.current;
-          const targetDirId =
-            directoryId ?? record?.directoryId ?? ctx.directoryId;
-          ctx.ensureSession(trimmedId, targetDirId);
-          const ref = ctx.sessionsRefData.current.get(trimmedId);
-          if (ref && storedModes) {
-            ref.goalMode = storedModes.goalMode ?? ref.goalMode;
-            ref.worktreeMode = storedModes.worktreeMode ?? ref.worktreeMode;
-            ref.workflowMode = storedModes.workflowMode ?? ref.workflowMode;
-            ref.swarmMode = storedModes.swarmMode ?? ref.swarmMode;
-            ref.goalModeTokenBudget =
-              storedModes.goalModeTokenBudget ?? ref.goalModeTokenBudget;
-          } else if (ref) {
-            ref.goalMode = ref.goalMode ?? defaults.goalMode;
-          }
-          ctx.setSessions((prev) => {
-            const existing = prev[trimmedId];
-            // 注意：上面的 ensureSession 会在同一批次里把该会话标记为「初始历史
-            // 已加载」的空占位（messages 为空），那不是真的加载过。守卫只能看
-            // 「是否已有内容 / 是否正在运行」，否则首次在会话面板打开任何会话
-            // （子代理、Workflow 节点等未在主视图加载过的会话）都会永远空白。
-            const liveRef = ctx.sessionsRefData.current.get(trimmedId);
-            if (
-              existing &&
-              (existing.messages.length > 0 ||
-                existing.isStreaming ||
-                liveRef?.isSending)
-            ) {
-              return prev;
-            }
-            const isCurrentlyStreaming = Boolean(existing?.isStreaming);
-            return {
-              ...prev,
-              [trimmedId]: {
-                messages: buildConversationMessages(page.items),
-                messageRecords: toMessageRecordRefs(page.items),
-                summary: record?.summary || record?.title || "",
-                isStreaming: isCurrentlyStreaming,
-                isAborting: existing?.isAborting ?? false,
-                isPaused: existing?.isPaused ?? false,
-                isLoadingOlderMessages: false,
-                hasMoreMessages: page.hasMore,
-                isInitialHistoryLoaded: true,
-                lastAccessedAt: Date.now(),
-                tokenUsage:
-                  tokenUsageFromMessageRecords(page.items) ??
-                  existing?.tokenUsage ??
-                  null,
-                directoryId: existing?.directoryId ?? targetDirId,
-                hasNewContent: false,
-                forkedFromConversationId:
-                  record?.forkedFromConversationId || undefined,
-                forkMessageCount: record?.forkMessageCount || undefined,
-                streamTokenCount: existing?.streamTokenCount ?? 0,
-                streamElapsedMs: existing?.streamElapsedMs ?? 0,
-                streamTtftMs: existing?.streamTtftMs ?? 0,
-                runTtftMs: existing?.runTtftMs ?? 0,
-                runTtftSumMs: existing?.runTtftSumMs ?? 0,
-                runRequestCount: existing?.runRequestCount ?? 0,
-                baselineCheckpointId:
-                  page.checkpointIds[0] ?? existing?.baselineCheckpointId,
-                streamStartedAt: existing?.streamStartedAt ?? 0,
-                runTokenUsage: existing?.runTokenUsage ?? null,
-                conversationTokenUsage: existing?.conversationTokenUsage ?? {
-                  inputTokens: record?.runInputTokens ?? 0,
-                  outputTokens: record?.runOutputTokens ?? 0,
-                  cacheCreationInputTokens:
-                    record?.runCacheCreationInputTokens ?? 0,
-                  cacheReadInputTokens: record?.runCacheReadInputTokens ?? 0,
-                },
-                lastRunDurationMs: record?.lastRunDurationMs ?? 0,
-                conversationTtftSumMs: record?.runTtftSumMs ?? 0,
-                conversationRequestCount: record?.runRequestCount ?? 0,
-              },
-            };
-          });
-        } catch {
-          // 加载失败时静默处理：面板显示空列表，不影响主视图。
-        } finally {
-          scopeLoadPromisesRef.current.delete(trimmedId);
-        }
-      })();
-      scopeLoadPromisesRef.current.set(trimmedId, loadPromise);
-      await loadPromise;
     },
-    [],
+    [ctx, loadScopePage],
   );
 
   const handleSelectConversation = useCallback(
@@ -1556,6 +1604,8 @@ export const useConversationManagement = (
     sendPendingMessageNow,
     handleSelectConversation,
     loadConversationScope,
+    scopeLoadPromisesRef,
+    loadScopePage,
     loadOlderMessages,
     handleNewChat,
     handleAbort,

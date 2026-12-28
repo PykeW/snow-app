@@ -56,6 +56,7 @@ const CHECKPOINT_MANIFEST_FILE: &str = "manifest.json";
 // 由迁移逻辑单独处理的表：目录注册表自身与项目向量表配套的嵌入会话表。
 const SELF_MANAGED_PROJECT_TABLES: &[&str] = &[
     "workspace_directories",
+    "private_sync_projects",
     "codebase_embed_sessions",
     // Composite run/task identities are migrated together, with deferred FK
     // validation at commit; the generic project-column loop must not move them.
@@ -773,6 +774,19 @@ fn apply_move(connection: &Connection, from_id: &str, to_id: &str) -> rusqlite::
         connection.execute(
             &format!("UPDATE {table} SET {column} = ?1 WHERE {column} = ?2"),
             params![to_id, from_id],
+        )?;
+    }
+
+    // Optional, created only after the first private sync. Move the link on
+    // relink/undo, never replace an existing destination or grant consent here.
+    if connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='private_sync_projects')",
+        [], |row| row.get::<_, bool>(0),
+    )? {
+        connection.execute(
+            "UPDATE private_sync_projects SET directory_id=?2 WHERE directory_id=?1
+               AND NOT EXISTS(SELECT 1 FROM private_sync_projects WHERE directory_id=?2)",
+            params![from_id, to_id],
         )?;
     }
 

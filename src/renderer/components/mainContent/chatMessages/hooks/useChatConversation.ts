@@ -49,6 +49,7 @@ import { useCompaction } from "./useCompaction";
 import { useRollback } from "./useRollback";
 import { useAgentLoop } from "./useAgentLoop";
 import { useConversationManagement } from "./useConversationManagement";
+import { createPrivateSyncRefresh } from "./privateSyncRefresh";
 import { useImageGenerationRuntime } from "./imageGenerationRuntime";
 import {
   useConversationAbortBridge,
@@ -1060,10 +1061,14 @@ export const useChatConversation = (
   const handleNewChatRef = useRef(conversationManagementApi.handleNewChat);
   handleNewChatRef.current = conversationManagementApi.handleNewChat;
 
-  /**
-   * 释放会话的本地缓存（下次选中时从数据库重新加载）。运行中的会话不释放；
-   * keepActive=false 时当前激活会话也不释放（用于主窗口切走后释放）。
-   */
+  /** 调用方已检查可释放性。只淘汰会话缓存，保留输入草稿、审批和队列。 */
+  const evictSessionCaches = useCallback((ids: string[]): void => {
+    if (!ids.length) return;
+    for (const id of ids) sessionsRefData.current.delete(id);
+    setSessions((prev) => omitKeys(prev, ids));
+  }, []);
+
+  /** 释放空闲缓存；keepActive=true 时保留主视图正在展示的会话。 */
   const dropSessionCaches = useCallback(
     (conversationIds: string[], keepActive: boolean): void => {
       const activeId = activeConversationIdRef.current;
@@ -1086,25 +1091,9 @@ export const useChatConversation = (
           pauseControllerRef.current.get(id)?.paused
         );
       });
-      if (releasableIds.length === 0) {
-        return;
-      }
-      for (const id of releasableIds) {
-        sessionsRefData.current.delete(id);
-      }
-      setSessions((prev) => {
-        let changed = false;
-        const next = { ...prev };
-        for (const id of releasableIds) {
-          if (next[id]) {
-            delete next[id];
-            changed = true;
-          }
-        }
-        return changed ? next : prev;
-      });
+      evictSessionCaches(releasableIds);
     },
-    [],
+    [evictSessionCaches],
   );
 
   const releaseConversationSessions = useCallback(
@@ -1224,6 +1213,60 @@ export const useChatConversation = (
       refreshSidebarDataRef.current();
     });
   }, [isDetachedWindow]);
+
+  // The main process also guards outstanding model requests. Include the
+  // intervals between requests (tools, approval, steering and compaction).
+  useEffect(() => {
+    const busy = new Set([
+      ...streamingConversationIds,
+      ...attentionRequiredConversationIds,
+      ...backgroundCompactingIds,
+    ]);
+    if (isCompacting && compactingConversationId)
+      busy.add(compactingConversationId);
+    window.snow.reportPrivateSyncBusy([...busy]);
+  }, [
+    streamingConversationIds,
+    attentionRequiredConversationIds,
+    backgroundCompactingIds,
+    isCompacting,
+    compactingConversationId,
+  ]);
+
+  // 主窗口和独立窗口都监听。不要走选择路径（它会切换视图并触发用户 hook）。
+  const syncRefreshRef = useRef<ReturnType<
+    typeof createPrivateSyncRefresh
+  > | null>(null);
+  const { scopeLoadPromisesRef, loadScopePage } = conversationManagementApi;
+  useEffect(() => {
+    const refresh = createPrivateSyncRefresh(
+      ctx,
+      scopeLoadPromisesRef.current,
+      loadScopePage,
+      evictSessionCaches,
+    );
+    syncRefreshRef.current = refresh;
+    const unsubscribe = window.snow.onPrivateSyncChange((change) => {
+      refreshSidebarDataRef.current();
+      refresh.notify(change);
+    });
+    window.addEventListener("focus", refresh.wake);
+    return () => {
+      syncRefreshRef.current = null;
+      refresh.dispose();
+      unsubscribe();
+      window.removeEventListener("focus", refresh.wake);
+      window.snow.reportPrivateSyncBusy([]);
+    };
+  }, [ctx, scopeLoadPromisesRef, loadScopePage, evictSessionCaches]);
+
+  // 只比较待刷新会话的忙闲变化，不因流式正文每帧更换 sessions 引用而重读。
+  const readySyncJobs = useStableArray(
+    syncRefreshRef.current?.readyJobs() ?? [],
+  );
+  useEffect(() => {
+    syncRefreshRef.current?.wake();
+  }, [readySyncJobs, activeConversationId, directoryId]);
 
   // 插件 / 客户端脚本的会话类写动作（归档、删除、重命名等）：与宿主 UI 操作一致，
   // 立即重拉侧栏列表。独立窗口内的刷新会经 DetachedConversationSync 转告主窗口。
@@ -1372,16 +1415,15 @@ export const useChatConversation = (
         return;
       }
       const pinnedKeys = pinnedSessionKeysRef.current;
+      if (pinnedKeys.has(key) === pinned) return;
       if (pinned) {
-        if (pinnedKeys.has(key)) {
-          return;
-        }
         pinnedKeys.add(key);
-        return;
+      } else {
+        pinnedKeys.delete(key);
+        // 解除钉住后立刻触发一次回收调度：面板关闭的会话按 TTL 正常过期。
+        sweepScheduleRef.current();
       }
-      pinnedKeys.delete(key);
-      // 解除钉住后立刻触发一次回收调度：面板关闭的会话按 TTL 正常过期。
-      sweepScheduleRef.current();
+      syncRefreshRef.current?.wake();
     },
     [],
   );
