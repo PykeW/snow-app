@@ -6,7 +6,12 @@ import {
   nativeTheme,
   powerMonitor,
 } from "electron";
-import { APP_ICON_PATH, APP_USER_MODEL_ID, isMacOS } from "./constants";
+import {
+  APP_ICON_PATH,
+  APP_USER_MODEL_ID,
+  isMacOS,
+  isSnowSyncBuild,
+} from "./constants";
 import { initializeApplicationServices } from "./applicationServices";
 import { onMainLocaleChange, tMain } from "../i18n/mainI18n";
 import { createWindow, getMainWindow, markCloseConfirmed } from "./mainWindow";
@@ -194,7 +199,7 @@ export const bootstrapApplication = (): void => {
   // GUEST_VIEW_MANAGER_CALL navigation-abort errors are filtered from logs.
   installGuestViewErrorFilter();
 
-  app.name = "Snow App";
+  app.name = isSnowSyncBuild ? "Snow Sync" : "Snow App";
 
   // Windows 上必须设置 AppUserModelID，否则系统通知会显示默认的
   // "electron.app.Snow App" 包名形式，且无法正确归类到本应用。
@@ -314,8 +319,8 @@ export const bootstrapApplication = (): void => {
 
       // 初始化系统托盘（黑白脱色图标 + 悬停快速信息 + 右键菜单）。
       initTray(native);
-      // Windows 资源管理器文件夹右键菜单「在 Snow App 中打开」。
-      initExplorerContextMenu(native);
+      // 测试版不接管官方版在资源管理器中的「在 Snow App 中打开」。
+      if (!isSnowSyncBuild) initExplorerContextMenu(native);
 
       // 注册全局生效的快捷键（foregroundOnly=false 的动作，默认含 toggleWindow）。
       // native 代理已做 storageReady 门控，会等待 storage 就绪后读取设置再注册。

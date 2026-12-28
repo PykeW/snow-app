@@ -1,0 +1,133 @@
+name: Snow Sync · 新功能测试分支 · Windows x64
+
+on:
+  push:
+    branches: [snow-sync-minimal]
+    tags: ["sync-v*-beta.*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: snow-sync-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
+
+env:
+  NODE_OPTIONS: --max-old-space-size=8192
+  CARGO_BUILD_JOBS: "3"
+  CARGO_INCREMENTAL: "0"
+  RUST_MIN_STACK: "16777216"
+  ELECTRON_MIRROR: https://github.com/electron/electron/releases/download/
+
+jobs:
+  test:
+    if: github.repository == 'PykeW/snow-app' && !github.event.deleted
+    runs-on: windows-latest
+    timeout-minutes: 100
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci --registry=https://registry.npmjs.org --replace-registry-host=always
+      - run: npm run check:ts
+      - name: Server, disconnect and conversation refresh
+        run: node --test deploy/private-sync/server.test.mjs scripts/check-private-sync-disconnect.mjs scripts/check-private-sync-refresh.mjs
+      - run: rustup show active-toolchain
+      - run: cargo test --locked --manifest-path native/Cargo.toml -p snow-storage-services -p snow-remote --lib private_sync
+      - name: Fetch dependencies for offline isolated binding
+        run: cargo fetch --locked --manifest-path native/Cargo.toml --target x86_64-pc-windows-msvc
+      - run: node scripts/comfy-qa-native.mjs
+      - name: Resume synthetic conversations on two isolated devices
+        run: node scripts/check-private-sync.mjs
+
+  package:
+    if: github.repository == 'PykeW/snow-app' && github.ref_type == 'tag' && !github.event.deleted
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - name: Reject non-beta or mismatched upstream version
+        run: node -e "require('./scripts/package-snow-sync.cjs').versionFromTag(process.env.GITHUB_REF_NAME)"
+      - run: npm ci --registry=https://registry.npmjs.org --replace-registry-host=always
+      - run: cargo fetch --locked --manifest-path native/Cargo.toml --target x86_64-pc-windows-msvc
+      - run: npm run build:release
+        env:
+          CARGO_NET_OFFLINE: "true"
+      - name: Build and check unsigned Setup and Portable
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: node scripts/package-snow-sync.cjs "$env:GITHUB_REF_NAME"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sync-windows-x64
+          path: |
+            release/sync-beta/SnowSync-*-x64-Setup.exe
+            release/sync-beta/SnowSync-*-x64-Portable.exe
+            release/sync-beta/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  prerelease:
+    needs: [test, package]
+    if: github.repository == 'PykeW/snow-app' && github.ref_type == 'tag' && !github.event.deleted
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: sync-windows-x64
+          path: assets
+      # The only write-capable job does not check out code or execute artifacts.
+      - name: Verify tag, build provenance and checksums; publish Pre-release only
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $repo = $env:GITHUB_REPOSITORY
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag -cnotmatch '^sync-v(\d+\.\d+\.\d+-beta\.[1-9]\d*)$') { throw 'Invalid beta tag' }
+          $version = $Matches[1]
+          foreach ($ref in @('heads/snow-sync-minimal', "tags/$tag")) {
+            $sha = gh api "repos/$repo/git/ref/$ref" --jq '.object.sha'
+            if ($sha -cne $env:GITHUB_SHA) { throw "Ref changed: $ref" }
+          }
+          $files = @("SnowSync-$version-x64-Setup.exe", "SnowSync-$version-x64-Portable.exe")
+          $sums = @(Get-Content -LiteralPath 'assets/SHA256SUMS.txt')
+          if ($sums.Count -ne 2 -or @(Get-ChildItem assets -Force).Count -ne 3) { throw 'Unexpected assets' }
+          foreach ($file in $files) {
+            $hash = (Get-FileHash -LiteralPath "assets/$file" -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ("$hash  $file" -cnotin $sums) { throw "Invalid SHA-256: $file" }
+          }
+          @"
+          > [!WARNING]
+          > **这是一个新功能的测试分支。** Snow Sync 是个人 Fork 的实验版本，不是 Snow App 官方稳定版。仅供 Windows x64 测试，未经代码签名，需手动更新。
+
+          本次测试跨设备接续对话、增量同步、冲突分支保留与会话刷新。需[自建同步服务](https://github.com/$repo/blob/$tag/deploy/private-sync/README.md)，请仅使用获授权的合成测试数据，不要上传真实凭据或敏感会话。
+
+          - **Setup**：当前用户安装版。**Portable**：免安装版。选择其一，下载后用 PowerShell 的 Get-FileHash 与 SHA256SUMS.txt 核对。
+          - 两个版本都与同一 Windows 用户下的官方版共用 .snowapp。请先退出官方版并备份，建议在独立 Windows 用户或虚拟机中测试，不要双开。
+          - 仅同步所选项目的普通主会话，不同步项目文件或附件实体，不能替代备份。
+
+          Unofficial feature-test build. Not a stable release. Unsigned Windows x64 binaries; manual updates only.
+
+          [构建记录](https://github.com/$repo/actions/runs/$env:GITHUB_RUN_ID) · [源码及许可](https://github.com/$repo/blob/$tag/LICENSE) · $env:GITHUB_SHA
+          "@ | Set-Content -LiteralPath notes.md -Encoding utf8NoBOM
+          gh release create $tag "assets/$($files[0])" "assets/$($files[1])" assets/SHA256SUMS.txt --repo $repo --verify-tag --prerelease --latest=false --title "Snow Sync $version · 新功能测试版（非官方）· Windows x64" --notes-file notes.md

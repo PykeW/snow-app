@@ -49,4 +49,9 @@ export const BUILTIN_PETS_DIR = join(RESOURCES_DIR, "pets");
  * 在 app.whenReady() 之前或之后调用 `app.setAppUserModelId()` 都可以生效，
  * 这里作为常量统一维护，避免与 package.json 中的 build.appId 漂移。
  */
-export const APP_USER_MODEL_ID = "com.snow.app";
+// Electron 在入口加载前读取打包后的 productName；普通开发和官方包不改变行为。
+export const isSnowSyncBuild =
+  isWindows && app.isPackaged && app.getName() === "Snow Sync";
+export const APP_USER_MODEL_ID = isSnowSyncBuild
+  ? "com.snow.private.sync"
+  : "com.snow.app";

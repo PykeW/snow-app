@@ -1,3 +1,10 @@
+> [!WARNING]
+> 这是一个新功能的测试分支。`snow-sync-minimal` 用于测试 Snow Sync 跨设备续聊，是个人实验版，不是官方稳定版。
+>
+> 本分支如发布测试包，将仅在[本 Fork 的发布页](https://github.com/PykeW/snow-app/releases)提供 Windows x64 未签名预发布版（Pre-release），需手动更新。下方徽章和下载链接均指向官方版。
+>
+> 测试前请备份数据并退出官方版。便携版也与官方版共享 `.snowapp`，建议使用独立的 Windows 用户账户或虚拟机。请仅使用获授权的测试数据，并按说明[自建同步服务](./deploy/private-sync/README.md)。
+
 <p align="center">
   <img src="./assets/readme/zh/hero.png" width="100%" alt="Snow App：桌面编码 Agent，能读代码、改文件、执行命令并验证结果">
 </p>

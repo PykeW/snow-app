@@ -1,5 +1,16 @@
 # 个人私有同步服务
 
+> [!WARNING]
+> 这是一个新功能的测试分支，不是 Snow App 官方稳定版。测试包仅支持 Windows x64，未签名，需手动更新。请先退出官方版并备份数据；便携版也共享 `.snowapp`，建议在独立 Windows 用户或虚拟机中验证。本文档介绍自建服务，不提供公共同步账号。
+
+## 测试分支的发布流程
+
+- `PykeW/snow-app` 的 `snow-sync-minimal` 分支每次推送都会运行类型检查、Node 和 Rust 测试，以及使用合成数据和本机回环服务的双设备验证。普通推送不会发布。
+- 发布时在该分支最新提交上创建并单独推送轻量标签 `sync-v<package.json 版本>-beta.<正整数>`，例如 `sync-v0.6.10-beta.1`。请勿使用上游的 `v*` 标签；同一标签不覆盖发布。测试与打包并行，均通过且标签与分支仍指向同一提交，才会在[本 Fork 的 Releases](https://github.com/PykeW/snow-app/releases)生成 Pre-release，不设为 Latest。
+- 只发布 Setup、Portable 和 `SHA256SUMS.txt`。下载后用 `Get-FileHash -Algorithm SHA256` 核对所选文件，校验值不代替数字签名。版本更新请重新下载测试包。工作流不部署服务或修改 DNS。
+
+## 服务端要求
+
 Node.js 24.18，零第三方依赖。一个实例、一个账号、一个独立 SQLite 文件，**不要指向 Snow 应用数据库**。服务只保存客户端密文，不持有解密密钥；设备名、项目和会话标识、版本及数据大小等元数据仍可见。
 
 ## 本机管理

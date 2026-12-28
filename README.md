@@ -1,3 +1,10 @@
+> [!WARNING]
+> 这是一个新功能的测试分支。`snow-sync-minimal` is a test branch for Snow Sync, a personal experiment in resuming chats across devices, not an official stable release.
+>
+> Any test builds will be published only as unsigned Windows x64 pre-releases on [this fork’s Releases page](https://github.com/PykeW/snow-app/releases). Updates are manual. The badges and downloads below refer to the official version.
+>
+> Before testing, back up your data and quit the official app. Even the portable build shares `.snowapp` with the official app, so use a separate Windows account or VM if possible. Use only authorized test data and [host your own sync server](./deploy/private-sync/README.md).
+
 <p align="center">
   <img src="./assets/readme/en/hero.png" width="100%" alt="Snow App: a desktop coding agent that reads code, edits files, runs commands and verifies the result">
 </p>
