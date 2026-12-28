@@ -3,6 +3,13 @@ import { readFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path/posix";
 import { createRequire } from "node:module";
 import { getSshHostKey, saveSshHostKey } from "./sshHostKeys";
+import {
+  resolveSshProxyConfig,
+  openSshProxyTunnel,
+  shouldBypassSshProxy,
+  type SshProxyConfig,
+} from "./sshProxy";
+import type { SshProxySelection } from "../../shared/sshProxySettings";
 
 const require2 = createRequire(import.meta.url);
 const ssh2 = require2("ssh2") as typeof import("ssh2");
@@ -36,12 +43,15 @@ export type SshConnectParams = {
   passphrase?: string;
   /** 经跳板机（ProxyJump）连接目标主机，仅支持单级。 */
   jump?: SshJumpHost;
+  /** 连接级网络代理选择；缺省跟随系统启用的代理。 */
+  proxy?: SshProxySelection;
   /** Replaces a pinned host key only after an explicit renderer confirmation. */
   hostKeyPolicy?: "replace";
 };
 
 export type SshOperationSideEffect = "none" | "possible";
 export type RemoteProcessTermination = "not_requested" | "unconfirmed";
+export type SshPartialOutput = { stdout: string; stderr: string };
 export type SshCleanupResult = {
   temporaryFile: {
     status: "failed";
@@ -55,6 +65,8 @@ export class SshOperationError extends Error {
   readonly sideEffect: SshOperationSideEffect;
   readonly remoteProcessTermination?: RemoteProcessTermination;
   readonly cleanup?: SshCleanupResult;
+  /** 命令超时 / 取消前已收到的输出。 */
+  readonly partialOutput?: SshPartialOutput;
 
   constructor(params: {
     code: string;
@@ -63,6 +75,7 @@ export class SshOperationError extends Error {
     sideEffect?: SshOperationSideEffect;
     remoteProcessTermination?: RemoteProcessTermination;
     cleanup?: SshCleanupResult;
+    partialOutput?: SshPartialOutput;
   }) {
     super(`[${params.code}] ${params.message}`);
     this.name = "SshOperationError";
@@ -71,6 +84,7 @@ export class SshOperationError extends Error {
     this.sideEffect = params.sideEffect ?? "none";
     this.remoteProcessTermination = params.remoteProcessTermination;
     this.cleanup = params.cleanup;
+    this.partialOutput = params.partialOutput;
   }
 }
 
@@ -330,15 +344,20 @@ const JUMP_READY_TIMEOUT_MS = 15_000;
  * （等价于 OpenSSH 的 `-J`）。跳板机会话必须与目标会话同生命周期，
  * 由调用方在失败/断开时结束。
  */
-const openJumpTransport = (
+const openJumpTransport = async (
   jump: SshJumpHost,
   params: SshConnectParams,
   options?: { signal?: AbortSignal },
+  proxy?: SshProxyConfig | null,
 ): Promise<{
   client: import("ssh2").Client;
   stream: import("ssh2").ClientChannel;
-}> =>
-  new Promise((resolve, reject) => {
+}> => {
+  const proxySocket =
+    proxy && !shouldBypassSshProxy(jump.host)
+      ? await openSshProxyTunnel(proxy, jump.host, jump.port, options)
+      : undefined;
+  return new Promise((resolve, reject) => {
     const client = sshClientFactory();
     const signal = options?.signal;
     let settled = false;
@@ -359,6 +378,11 @@ const openJumpTransport = (
         client.end();
       } catch {
         // The transport may already be closed.
+      }
+      try {
+        proxySocket?.destroy();
+      } catch {
+        // The socket may already be closed.
       }
       reject(error);
     };
@@ -409,6 +433,10 @@ const openJumpTransport = (
         return true;
       },
     };
+
+    if (proxySocket) {
+      connectConfig.sock = proxySocket;
+    }
 
     try {
       Object.assign(connectConfig, resolveAuthConfig(jump));
@@ -499,17 +527,23 @@ const openJumpTransport = (
       rejectJump(error instanceof Error ? error : new Error(String(error)));
     }
   });
+};
 
 type SshJumpTransport = {
   sock: import("ssh2").ClientChannel;
   jumpClient: import("ssh2").Client;
 };
 
-const connectSshDirect = (
+const connectSshDirect = async (
   params: SshConnectParams,
   options?: { signal?: AbortSignal },
   transport?: SshJumpTransport,
+  proxy?: SshProxyConfig | null,
 ): Promise<string> => {
+  const proxySocket =
+    !transport && proxy && !shouldBypassSshProxy(params.host)
+      ? await openSshProxyTunnel(proxy, params.host, params.port, options)
+      : undefined;
   return new Promise((resolve, reject) => {
     let settled = false;
     let observedHostKey: ObservedSshHostKey | null = null;
@@ -531,6 +565,11 @@ const connectSshDirect = (
         client.end();
       } catch {
         // The transport may already be closed.
+      }
+      try {
+        proxySocket?.destroy();
+      } catch {
+        // The socket may already be closed.
       }
       reject(error);
     };
@@ -593,6 +632,8 @@ const connectSshDirect = (
 
     if (transport) {
       connectConfig.sock = transport.sock;
+    } else if (proxySocket) {
+      connectConfig.sock = proxySocket;
     }
 
     try {
@@ -715,11 +756,12 @@ export const connectSsh = async (
   params: SshConnectParams,
   options?: { signal?: AbortSignal },
 ): Promise<string> => {
+  const proxy = await resolveSshProxyConfig(params.proxy);
   if (!params.jump) {
-    return connectSshDirect(params, options);
+    return connectSshDirect(params, options, undefined, proxy);
   }
 
-  const jump = await openJumpTransport(params.jump, params, options);
+  const jump = await openJumpTransport(params.jump, params, options, proxy);
   const transport: SshJumpTransport = {
     sock: jump.stream,
     jumpClient: jump.client,
@@ -848,6 +890,12 @@ export const executeSshCommand = (
     let settled = false;
     let streamRef: import("ssh2").ClientChannel | undefined;
     let timer: NodeJS.Timeout | undefined;
+    const stdout: Buffer[] = [];
+    const stderr: Buffer[] = [];
+    const readPartialOutput = (): SshPartialOutput => ({
+      stdout: Buffer.concat(stdout).toString("utf-8"),
+      stderr: Buffer.concat(stderr).toString("utf-8"),
+    });
 
     // Single-settlement state machine: exactly one of exec callback failure,
     // stream error, stream close, client error, client close, timeout or
@@ -899,6 +947,7 @@ export const executeSshCommand = (
             "Remote command cancelled; remote process termination is unconfirmed",
           sideEffect: "possible",
           remoteProcessTermination: "unconfirmed",
+          partialOutput: readPartialOutput(),
         }),
       );
     };
@@ -942,6 +991,7 @@ export const executeSshCommand = (
           message: `Remote command timed out after ${timeoutMs}ms; remote process termination is unconfirmed`,
           sideEffect: "possible",
           remoteProcessTermination: "unconfirmed",
+          partialOutput: readPartialOutput(),
         }),
       );
     }, timeoutMs);
@@ -963,8 +1013,6 @@ export const executeSshCommand = (
         return;
       }
 
-      const stdout: Buffer[] = [];
-      const stderr: Buffer[] = [];
       stream.on("data", (chunk: Buffer) => {
         if (!settled) {
           stdout.push(chunk);

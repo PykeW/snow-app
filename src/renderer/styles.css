@@ -9573,6 +9573,51 @@ body.is-panel-resizing * {
   font-size: 11.5px;
 }
 
+/* 配置导入导出方式选择：文件 / 剪贴板 */
+.config-transfer-choice {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.config-transfer-choice-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.config-transfer-choice-option:hover:not(:disabled) {
+  border-color: var(--accent-color);
+  background: var(--bg-hover);
+}
+
+.config-transfer-choice-option:disabled {
+  cursor: default;
+  opacity: 0.68;
+}
+
+.config-transfer-choice-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.config-transfer-choice-hint {
+  color: var(--text-muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
 .api-settings-table-search {
   display: flex;
   align-items: center;
@@ -19544,6 +19589,27 @@ img.tool-call-plugin-origin-icon {
   padding: 1px 6px;
   border-radius: var(--radius-sm);
   flex-shrink: 0;
+}
+
+.tool-call-todo-preview {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+.tool-call-todo-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 240px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  white-space: pre-wrap;
+}
+
+.tool-call-todo-list .is-target {
+  background: var(--bg-active);
 }
 
 .tool-call-todo-args {
@@ -66978,6 +67044,128 @@ img.plugin-icon {
 .plugins-privacy-note {
   color: var(--text-tertiary);
   font-size: 11px;
+}
+
+.plugins-listen-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.plugins-listen-status svg {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+}
+
+.plugins-listen-label {
+  font-weight: 600;
+}
+
+.plugins-listen-entry {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.plugins-listen-url {
+  padding: 1px 5px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.plugins-listen-connections,
+.plugins-listen-idle {
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.plugins-listen-config {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.plugins-listen-port-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.plugins-listen-port-input {
+  width: 88px;
+  padding: 2px 6px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.plugins-listen-port-input:focus {
+  border-color: var(--accent-color);
+  outline: none;
+}
+
+.plugins-listen-port-btn {
+  padding: 2px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.plugins-listen-port-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.plugins-listen-port-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.plugins-listen-port-hint {
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.plugins-listen-lan {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.plugins-listen-lan-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.plugins-listen-lan-label input {
+  margin: 0;
+  accent-color: var(--accent-color);
+}
+
+.plugins-listen-lan-warning {
+  color: var(--danger-color, #e5534b);
+  font-size: 10px;
 }
 
 /* 插件详情底部：工具功能与 Skills 清单 */
