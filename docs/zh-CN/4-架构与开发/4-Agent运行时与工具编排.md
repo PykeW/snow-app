@@ -469,7 +469,7 @@ flowchart TD
 1. 解析全局 scope 与项目 scope。
 2. 仅当项目存在、启用 codebase 且已有向量 chunk 时暴露 codebase 工具。
 3. 仅当至少一个生图渠道可用时才纳入 `imagegen` 工具。
-4. 按固定顺序读取 <!-- docs-fact:builtin-mcp-service-count -->22<!-- /docs-fact --> 个内置服务。
+4. 按固定顺序读取 <!-- docs-fact:builtin-mcp-service-count -->23<!-- /docs-fact --> 个内置服务。
 5. 应用全局与项目级服务和工具开关（全局禁用优先）。`terminal` 和 ComfyUI 运维工具默认关闭，需按项目开启。只读的 `comfyui-profiles` 例外：有启用且绑定工作流的本机应用时，按 `imagegen-generate` 权限提供，仍遵守显式禁用。
 6. 动态加入 Skills 工具。
 7. 并行发现外部 MCP 的 stdio/HTTP 工具；单个服务失败只记录错误，不使全部发现失败。
@@ -482,7 +482,7 @@ flowchart TD
     C --> D{至少一个生图渠道可用?}
     D -- 是 --> E[暴露 imagegen]
     D -- 否 --> F
-    E --> F[按固定顺序读取 22 个内置服务]
+    E --> F[按固定顺序读取 23 个内置服务]
     F --> G[应用全局与项目级 enable 状态<br/>全局禁用优先，terminal 默认禁用]
     G --> H[动态加入 Skills 工具]
     H --> I[并行发现外部 MCP stdio/HTTP 工具<br/>单服务失败只记录错误]
