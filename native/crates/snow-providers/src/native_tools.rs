@@ -1291,15 +1291,23 @@ mod tests {
         assert!(cfg.tool_search);
         assert!(cfg.apply_patch);
 
-        let api_cfg = base_api_config(
+        let mut api_cfg = base_api_config(
             "https://api.openai.com/v1",
             r#"{"snowcfg":{"responsesNativeTools":{"webSearch":"cached","imageGeneration":true}}}"#,
         );
         let mut req = base_request();
         req.responses_native_tools_json = Some(r#"{"webSearch":"live"}"#.to_string());
-        let tools = build_responses_native_tools(&api_cfg, &req, false);
         assert_eq!(
-            tools,
+            build_responses_native_tools(&api_cfg, &req, false),
+            vec![
+                json!({"type": "web_search"}),
+                json!({"type": "image_generation", "partial_images": 2}),
+            ]
+        );
+
+        api_cfg.base_url = "https://relay.example.com/v1".to_string();
+        assert_eq!(
+            build_responses_native_tools(&api_cfg, &req, false),
             vec![
                 json!({"type": "web_search"}),
                 json!({"type": "image_generation"}),
