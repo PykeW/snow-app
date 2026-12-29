@@ -1,12 +1,29 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolveImageEditCapability } from "./imageEditCapability.ts";
+import { registerHooks } from "node:module";
+import { existsSync } from "node:fs";
 import {
   buildImageEditActionLabel,
   buildImageEditPrompt,
   buildImageEditVisibleText,
   parseLegacyImageEditText,
 } from "./imageEditSession.ts";
+
+// Resolve the relative .ts imports that Vite handles in the app.
+const hooks = registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (
+      /^\.{1,2}\//.test(specifier) &&
+      context.parentURL?.startsWith("file:") &&
+      existsSync(new URL(`${specifier}.ts`, context.parentURL))
+    ) {
+      return nextResolve(`${specifier}.ts`, context);
+    }
+    return nextResolve(specifier, context);
+  },
+});
+const { resolveImageEditCapability } =
+  await import("./imageEditCapability.ts").finally(() => hooks.deregister());
 
 test("resolveImageEditCapability enables AI edit when responses chat model has imageGeneration enabled", () => {
   const cap = resolveImageEditCapability({
