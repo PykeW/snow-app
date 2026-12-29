@@ -285,6 +285,7 @@ fn init_test_db_schema(db_path: &Path) {
     )
     .unwrap();
     snow_storage::chat_conversations::ensure_sub_agent_run_tables(&conn).unwrap();
+    snow_storage::swarm::ensure_swarm_tables(&conn).unwrap();
 }
 
 fn ensure_global_harness() {
