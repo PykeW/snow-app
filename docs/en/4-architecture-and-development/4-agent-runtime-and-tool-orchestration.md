@@ -454,7 +454,7 @@ A round streams the model, parses `toolCallsJson`, creates an executor from the 
 1. Resolve global and project scope.
 2. Expose codebase tools only when a project exists, codebase is enabled, and vector chunks exist.
 3. Include `imagegen` tools only when at least one image generation channel is usable.
-4. Read <!-- docs-fact:builtin-mcp-service-count -->22<!-- /docs-fact --> built-in services in fixed order.
+4. Read <!-- docs-fact:builtin-mcp-service-count -->23<!-- /docs-fact --> built-in services in fixed order.
 5. Apply global and project server and tool settings (global disables take precedence). `terminal` and ComfyUI operations tools require project opt-in. The read-only `comfyui-profiles` tool is an exception: it follows `imagegen-generate` permissions when an enabled local app has a workflow binding. Explicit disables still apply.
 6. Inject the Skills tool dynamically.
 7. Discover external stdio/HTTP MCP tools in parallel; one server failure is logged without failing all discovery.
@@ -467,7 +467,7 @@ flowchart TD
     C --> D{At least one usable image generation channel?}
     D -- yes --> E[Expose imagegen]
     D -- no --> F
-    E --> F[Read 22 built-in services in fixed order]
+    E --> F[Read 23 built-in services in fixed order]
     F --> G[Apply global and project enable states<br/>global disable wins, terminal disabled by default]
     G --> H[Inject Skills tool dynamically]
     H --> I[Discover external MCP stdio/HTTP tools in parallel<br/>one failure is logged, not fatal]
