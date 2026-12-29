@@ -63,13 +63,18 @@ NAME_MAP = {
     ("2-使用指南", 19): "19-personalization-theme-and-shortcuts.md",
     ("2-使用指南", 20): "20-usage-statistics-and-system-logs.md",
     ("2-使用指南", 21): "21-create-and-author-skills.md",
-    ("2-使用指南", 22): "22-data-management-backup-and-webdav-sync.md",
+    ("2-使用指南", 22): "22-userscripts.md",
+    ("2-使用指南", 23): "23-mobile-public-remote-control.md",
     ("2-使用指南", 24): "24-plugin-development-and-installation.md",
+    ("2-使用指南", 25): "25-conversation-request-proxy.md",
+    ("2-使用指南", 26): "26-plugin-type-selection-guide.md",
+    ("2-使用指南", 27): "27-workspace-layout-and-project-library.md",
     ("3-参考手册", 1): "1-settings-json-reference.md",
     ("3-参考手册", 2): "2-builtin-tools-reference.md",
     ("3-参考手册", 3): "3-config-file-field-reference.md",
     ("3-参考手册", 4): "4-data-storage-locations.md",
     ("3-参考手册", 5): "5-security-and-trust-boundaries.md",
+    ("3-参考手册", 6): "6-plugin-metadata-domains.md",
     ("4-架构与开发", 1): "1-architecture-overview.md",
     ("4-架构与开发", 2): "2-developer-guide.md",
     ("4-架构与开发", 3): "3-packaging-troubleshooting.md",
@@ -77,6 +82,8 @@ NAME_MAP = {
     ("4-架构与开发", 5): "5-storage-migration-backup-and-recovery.md",
     ("4-架构与开发", 6): "6-feature-module-architecture-and-data-flow-diagrams.md",
     ("4-架构与开发", 7): "7-lsp-external-language-server-design.md",
+    ("4-架构与开发", 8): "8-git-worktree-and-session-execution-domain-isolation-design.md",
+    ("4-架构与开发", 9): "9-frontend-reusable-components.md",
 }
 
 
