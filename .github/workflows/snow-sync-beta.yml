@@ -1,0 +1,98 @@
+name: Snow Sync beta
+on:
+  push:
+    branches: [snow-sync-test]
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+    inputs:
+      package:
+        description: Build a Linux test archive
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: snow-sync-beta
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    outputs:
+      upstream: ${{ steps.merge.outputs.upstream }}
+      tree: ${{ steps.merge.outputs.tree }}
+      base: ${{ steps.merge.outputs.base }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: snow-sync-test
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Merge upstream for validation
+        id: merge
+        if: github.event_name != 'push'
+        run: |
+          git fetch --no-tags https://github.com/MayDay-wpf/snow-app.git main
+          if git merge-base --is-ancestor FETCH_HEAD HEAD; then exit 0; fi
+          echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "upstream=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_OUTPUT"
+          git -c user.name=sync -c user.email=sync@localhost merge --no-commit --no-ff FETCH_HEAD
+          git diff --exit-code --cached -- .github/workflows
+          echo "tree=$(git write-tree)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        if: github.event_name != 'schedule' || steps.merge.outputs.tree
+        with:
+          node-version: 24
+      - name: Test relay, IPC and desktop build
+        if: github.event_name != 'schedule' || steps.merge.outputs.tree
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
+          CARGO_PROFILE_LOCAL_OPT_LEVEL: 0
+          CARGO_BUILD_JOBS: 3
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpipewire-0.3-dev libwayland-dev libclang-dev libxkbcommon-dev libxcb1-dev libegl-dev libgbm-dev
+          rustup default stable
+          node --test scripts/snow-sync.test.mjs
+          npm ci --registry=https://registry.npmjs.org/ --replace-registry-host=always
+          node --test src/main/native/comfyWorkbench.test.mjs
+          cargo fetch --locked --manifest-path native/Cargo.toml --target x86_64-unknown-linux-gnu
+          npm run build
+          node --test scripts/snow-sync-native.test.mjs
+          git diff --exit-code
+      - name: Package beta without publishing a stable release
+        if: github.event_name == 'workflow_dispatch' && inputs.package
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          node_modules/.bin/electron-builder --linux dir --publish never -c.extraMetadata.version="$version-sync.$GITHUB_RUN_NUMBER" -c.appId=com.snow.sync.beta
+      - if: github.event_name == 'workflow_dispatch' && inputs.package
+        run: tar czf snow-sync-linux-x64.tar.gz -C release linux-unpacked
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && inputs.package
+        with:
+          name: snow-sync-beta-linux-x64
+          path: snow-sync-linux-x64.tar.gz
+          if-no-files-found: error
+  update:
+    needs: check
+    if: needs.check.outputs.tree && github.repository == 'PykeW/snow-app'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: snow-sync-test
+          fetch-depth: 0
+      - name: Fast-forward or merge only the validated tree
+        env:
+          BASE: ${{ needs.check.outputs.base }}
+          UPSTREAM: ${{ needs.check.outputs.upstream }}
+          TREE: ${{ needs.check.outputs.tree }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$BASE"
+          git fetch --no-tags https://github.com/MayDay-wpf/snow-app.git main
+          test "$(git rev-parse FETCH_HEAD)" = "$UPSTREAM"
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com merge --no-edit FETCH_HEAD
+          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+          git push origin HEAD:refs/heads/snow-sync-test
