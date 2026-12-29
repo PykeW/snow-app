@@ -261,3 +261,69 @@ test("a lost acknowledgement and a concurrent turn don't duplicate or overwrite 
     2,
   );
 });
+
+test("a dropped PUT response retries the same encrypted event just once", async (t) => {
+  const db = openStore(":memory:");
+  const server = relay(db).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => {
+    server.close();
+    db.close();
+  });
+  const client = await connect({
+    url: "http://127.0.0.1:" + server.address().port,
+    token: issue(db, "client"),
+    passphrase: "test-only passphrase",
+    automatic: false,
+    projects: [{ directoryId: "dir", alias: "app" }],
+  });
+  const project = client.project("app");
+  const path = `${project}/${"a".repeat(64)}/1`;
+  const bodies = [];
+  let reads = 0;
+  server.prependListener("request", (req, res) => {
+    if (req.method === "PUT") {
+      const chunks = [];
+      req.on("data", (chunk) => chunks.push(chunk));
+      req.on("end", () => bodies.push(Buffer.concat(chunks)));
+      if (!bodies.length) {
+        // The real relay has committed by the time it sends the response.
+        res.end = () => res.destroy();
+      }
+    } else {
+      reads++;
+      res.end = () => res.destroy();
+    }
+  });
+  await client.push(path, '{"messages":[]}');
+  assert.equal(bodies.length, 2);
+  assert.deepEqual(bodies[1], bodies[0]);
+  assert.equal(db.prepare("SELECT count(*) n FROM events").get().n, 1);
+  await assert.rejects(client.heads(project), /fetch failed/);
+  assert.equal(reads, 2);
+});
+
+test("a reset GET keeps its deadline and stops on an HTTP error", async (t) => {
+  const attempts = [];
+  t.mock.method(globalThis, "fetch", async (_url, init) => {
+    attempts.push(init);
+    if (attempts.length === 1) {
+      throw new TypeError("fetch failed", { cause: { code: "ECONNRESET" } });
+    }
+    return new Response(null, { status: 401 });
+  });
+  await assert.rejects(
+    connect({
+      url: "https://relay.example.com",
+      token: "a".repeat(43),
+      passphrase: "test-only passphrase",
+      automatic: false,
+      projects: [{ directoryId: "dir", alias: "app" }],
+    }),
+    /HTTP 401/,
+  );
+  assert.equal(attempts.length, 2);
+  assert.equal(attempts[0].method, "GET");
+  assert.ok(attempts[0].signal instanceof AbortSignal);
+  assert.equal(attempts[1].signal, attempts[0].signal);
+});
