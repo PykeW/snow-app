@@ -371,7 +371,12 @@ try {
     m.socket.frame({ t: "full", state: m.state, rollback: null });
   });
   const manage = async (id) => {
-    await page.click(`[data-thread-actions="${id}"]`);
+    if (await page.evaluate(() => matchMedia("(min-width: 900px)").matches)) {
+      await page.click(`[data-thread-actions="${id}"]`);
+    } else {
+      // Narrow screens require a long press on the conversation row.
+      await page.click(`[data-conversation="${id}"]`, { delay: 650 });
+    }
     await page.waitForSelector("#threadActions[open]", { visible: true });
   };
   const closed = () =>
