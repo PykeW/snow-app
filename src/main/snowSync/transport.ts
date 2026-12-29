@@ -3,7 +3,7 @@ import {
   createDecipheriv,
   createHmac,
   randomBytes,
-  scryptSync,
+  scrypt,
 } from "node:crypto";
 import { gzipSync, gunzipSync } from "node:zlib";
 
@@ -91,13 +91,33 @@ export async function connect(input: SyncConfig) {
     Authorization: "Bearer " + config.token,
   };
   async function request(path: string, put?: { body?: Buffer; tag?: string }) {
-    const response = await fetch(config.url + "/v1/" + path, {
+    const signal = AbortSignal.timeout(30000);
+    const init: RequestInit = {
       method: put ? "PUT" : "GET",
       redirect: "error",
-      signal: AbortSignal.timeout(30000),
+      signal,
       headers: { ...headers, ...(put?.tag ? { "X-Snow-Tag": put.tag } : {}) },
       body: put?.body ? new Uint8Array(put.body) : undefined,
-    });
+    };
+    try {
+      return await transfer(path, init);
+    } catch (error) {
+      const code =
+        error instanceof TypeError
+          ? (error.cause as NodeJS.ErrnoException | undefined)?.code
+          : undefined;
+      if (
+        signal.aborted ||
+        (code !== "ECONNRESET" && code !== "EPIPE" && code !== "UND_ERR_SOCKET")
+      )
+        throw error;
+      // GET and PUT are idempotent. Replay the original bytes and tag once
+      // within the same deadline, even if the relay already committed the PUT.
+      return transfer(path, init);
+    }
+  }
+  async function transfer(path: string, init: RequestInit) {
+    const response = await fetch(config.url + "/v1/" + path, init);
     if (!response.ok) {
       await response.body?.cancel();
       throw new SyncHttpError(response.status);
@@ -124,11 +144,15 @@ export async function connect(input: SyncConfig) {
   }
   const { salt } = JSON.parse((await request("vault")).body.toString());
   if (typeof salt !== "string" || !hex.test(salt)) throw Error("Invalid vault");
-  const master = scryptSync(config.passphrase, Buffer.from(salt, "hex"), 32, {
-    N: 131072,
-    r: 8,
-    p: 1,
-    maxmem: 256 * 1024 * 1024,
+  // Keep the event loop responsive to idle socket closes during key derivation.
+  const master = await new Promise<Buffer>((resolve, reject) => {
+    scrypt(
+      config.passphrase,
+      Buffer.from(salt, "hex"),
+      32,
+      { N: 131072, r: 8, p: 1, maxmem: 256 * 1024 * 1024 },
+      (error, key) => (error ? reject(error) : resolve(key)),
+    );
   });
   const mac = (label: string) =>
     createHmac("sha256", master)
