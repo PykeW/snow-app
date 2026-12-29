@@ -7,7 +7,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import ts from "typescript";
 
 const STUB_EXPORTS: Record<string, string> = {
-  i18n: `export const getActiveLocale = () => "en";`,
+  i18n: `
+    export const getActiveLocale = () => "en";
+    export const tGlobal = (key, opts) => opts?.defaultValue ?? key;
+  `,
   fileIconHtml: `
     export const getFileTypeIconHtml = (name) => '<svg data-icon="' + name + '"></svg>';
     export const getCommitIconHtml = () => "<svg></svg>";
@@ -22,6 +25,7 @@ const STUB_EXPORTS: Record<string, string> = {
   `,
   thinkingIcons: `
     const Icon = () => null;
+    export const ThinkingPersistentIcon = Icon;
     export const ThinkingHighIcon = Icon;
     export const ThinkingLowIcon = Icon;
     export const ThinkingMaxIcon = Icon;
