@@ -7,6 +7,7 @@ import {
   powerMonitor,
 } from "electron";
 import { APP_ICON_PATH, APP_USER_MODEL_ID, isMacOS } from "./constants";
+import { startSnowSync } from "../snowSync/main";
 import { initializeApplicationServices } from "./applicationServices";
 import { onMainLocaleChange, tMain } from "../i18n/mainI18n";
 import { createWindow, getMainWindow, markCloseConfirmed } from "./mainWindow";
@@ -393,7 +394,8 @@ export const bootstrapApplication = (): void => {
     mainWindow.webContents.once("did-finish-load", () => {
       // Initialise storage — use raw binding to avoid storageReady deadlock.
       initializeApplicationServices(getRawNative())
-        .then(async () => {
+        .then(async (storage) => {
+          startSnowSync(storage.databasePath);
           // 由资源管理器右键菜单拉起：存储与默认项目就绪后再切换到目标项目，
           // 避免与启动时的默认项目激活互相覆盖。
           const shellDirectory = readOpenDirectoryArg(process.argv);

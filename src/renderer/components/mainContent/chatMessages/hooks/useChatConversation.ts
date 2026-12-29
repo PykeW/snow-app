@@ -1225,6 +1225,30 @@ export const useChatConversation = (
     });
   }, [isDetachedWindow]);
 
+  // 同步只追加历史。保留生成中会话的缓存，空闲会话重新从本机数据库加载。
+  useEffect(() => {
+    if (!isDetachedWindow) {
+      void window.snow.syncBusy([...streamingConversationIds]).catch(() => {});
+    }
+  }, [isDetachedWindow, streamingConversationIds]);
+
+  useEffect(() => {
+    if (isDetachedWindow) return;
+    return window.snow.onSyncChanged((ids) => {
+      refreshSidebarDataRef.current();
+      const active = activeConversationIdRef.current;
+      dropSessionCaches(ids, false);
+      if (!active || !ids.includes(active)) return;
+      requestAnimationFrame(() => {
+        if (activeConversationIdRef.current === active &&
+            !streamingConversationIdsRef.current.has(active) &&
+            !sessionsRefData.current.has(active)) {
+          void handleSelectConversationGuarded(active);
+        }
+      });
+    });
+  }, [dropSessionCaches, handleSelectConversationGuarded, isDetachedWindow]);
+
   // 插件 / 客户端脚本的会话类写动作（归档、删除、重命名等）：与宿主 UI 操作一致，
   // 立即重拉侧栏列表。独立窗口内的刷新会经 DetachedConversationSync 转告主窗口。
   const refreshConversationsRef = useRef(

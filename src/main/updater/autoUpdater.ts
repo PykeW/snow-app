@@ -7,6 +7,7 @@
 
 import { app, ipcMain, type BrowserWindow } from "electron";
 import { initElectronUpdater } from "./electronUpdater";
+import { getUpdateStatus } from "./updateStatus";
 import { initMacUpdater } from "./macUpdater";
 
 export type { UpdateStatus } from "./updateStatus";
@@ -18,6 +19,18 @@ export const initAutoUpdater = (mainWindow: BrowserWindow): void => {
   if (!appVersionIpcRegistered) {
     appVersionIpcRegistered = true;
     ipcMain.handle("app:get-version", () => app.getVersion());
+  }
+
+  // Separate opt-in beta artifacts must never install the official release feed.
+  if (app.getVersion().includes("-sync.")) {
+    ipcMain.handle("updater:get-status", () => getUpdateStatus());
+    for (const action of ["check-for-updates", "download-update", "install-update"]) {
+      ipcMain.handle("updater:" + action, () => ({
+        ...getUpdateStatus(),
+        error: "Snow Sync beta builds are distributed via GitHub Actions.",
+      }));
+    }
+    return;
   }
 
   if (process.platform === "darwin") {

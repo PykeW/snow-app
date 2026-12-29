@@ -20,6 +20,10 @@ Snow App is a desktop coding agent: describe a task and it reads the code, edits
 
 [中文文档](./README_zh.md)
 
+### Snow Sync — continue conversations across devices
+
+**Personal experimental branch, separate from official releases.** Resume a project conversation after the other computer goes offline. Select local projects, match aliases on your devices, and sync encrypted conversation increments through your own server. Offline conflicts preserve both histories. Sync starts disabled. Use Git for project files and keep independent backups. [Setup, testing and limitations (中文)](./deploy/snow-sync/README.md)
+
 ## What it looks like
 
 <p align="center">
