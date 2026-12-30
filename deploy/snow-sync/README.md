@@ -59,3 +59,11 @@ node --test scripts/snow-sync-native.test.mjs
 最后一项集成测试要求 Linux 和已构建的本地原生模块，通过不同临时 HOME 启动独立进程，不使用实际用户的历史和 API 密钥。
 
 验证桌面端刷新时，在设备 A 打开已同步的会话并保持空闲。用设备 B 续聊并同步，再让 A 拉取。重复三轮，保持 A 的窗口开启，检查新消息能在原会话中显示、侧栏更新、输入草稿保留且历史工具没有重新执行。分页读取和完整列表应看到相同的最新消息。这个场景需要保留运行中的原生数据库连接池，重启后再查看会掩盖缓存问题。
+
+## 测试分支跟进上游
+
+[Snow Sync upstream](https://github.com/PykeW/snow-app/actions/workflows/snow-sync-beta.yml) 每 15 分钟检查一次 `MayDay-wpf/snow-app:main`，实际启动时间可能因 GitHub 排队推迟。没有新提交时跳过构建。工作流自身的变更推送到 `feat/snow-sync` 时也会验证。
+
+1. 有更新时，将 `feat/snow-sync` 的专属提交变基到官方最新提交上。变基成功后原子推送测试分支及变基前的主分支备份 `backup/snow-sync-main`。此备份在下次变基时轮换。变基会改变本仓库专属提交的 SHA，其他设备请先保存本地工作，重新获取远端分支，避免把旧历史合并回来。
+2. 三个只读任务分别针对同一个候选 SHA 验证 Linux 桌面构建和打包、Node 与浏览器测试、文档、Rust 工作区及 ComfyUI 原生集成。全部通过，且主分支、测试分支和官方版本没有变化时，`main` 才指向这个 SHA。流程不创建合并提交或发布版本。
+3. 变基冲突或上游改动工作流时，先人工处理。测试失败时，候选版本保留在 `feat/snow-sync`，`main` 保持原版本。修复后推送到测试分支，在 Actions 中选择 Snow Sync upstream → Run workflow，使用 `main` 触发重试。手动执行会验证当前测试分支并在通过后同步主分支。定时任务不会反复构建同一失败版本。
