@@ -1,0 +1,132 @@
+name: Snow Sync upstream
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [feat/snow-sync]
+    paths:
+      - .github/workflows/snow-sync-beta.yml
+      - .github/scripts/snow-upstream.sh
+      - .github/tests/snow-upstream.sh
+
+permissions:
+  contents: read
+concurrency:
+  group: snow-sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: >-
+      github.repository == 'PykeW/snow-app' &&
+      (github.ref == 'refs/heads/main' ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/feat/snow-sync'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      base: ${{ steps.prepare.outputs.base }}
+      candidate: ${{ steps.prepare.outputs.candidate }}
+      source: ${{ steps.prepare.outputs.source }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.sha }}
+      - name: Rebase the feature branch onto official main
+        id: prepare
+        run: bash .github/scripts/snow-upstream.sh prepare
+
+  test:
+    needs: prepare
+    if: needs.prepare.outputs.candidate != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [desktop, rust, comfy-native]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CANDIDATE: ${{ needs.prepare.outputs.candidate }}
+      NODE_OPTIONS: --max-old-space-size=8192
+      CARGO_BUILD_JOBS: 3
+      CARGO_PROFILE_LOCAL_OPT_LEVEL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_INCREMENTAL: 0
+      RUST_TEST_THREADS: 2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.candidate }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        if: matrix.suite != 'rust'
+        with:
+          node-version: 24
+      - name: Check revision and install Linux build prerequisites
+        run: |
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y libpipewire-0.3-dev libwayland-dev libclang-dev libxkbcommon-dev libxcb1-dev libegl-dev libgbm-dev
+          rustup default stable
+          cargo fetch --locked --manifest-path native/Cargo.toml --target x86_64-unknown-linux-gnu
+      - name: Install locked dependencies
+        if: matrix.suite != 'rust'
+        run: npm ci --registry=https://registry.npmjs.org/ --replace-registry-host=always
+      - name: Rust workspace tests
+        if: matrix.suite == 'rust'
+        run: >-
+          cargo test --locked --manifest-path native/Cargo.toml --workspace
+          --target x86_64-unknown-linux-gnu --profile local --features napi/dyn-symbols --no-fail-fast
+      - name: Isolated ComfyUI native integration
+        if: matrix.suite == 'comfy-native'
+        run: npm run check:comfyui-native
+      - name: Workflow, documentation, desktop build and type checks
+        if: matrix.suite == 'desktop'
+        run: |
+          bash .github/tests/snow-upstream.sh
+          npm run check:docs
+          python3 scripts/check-docs-consistency.py
+          npm run build
+          test -s out/main/snowSyncWorker.js
+      - name: Snow Sync, Node, mobile and desktop regression tests
+        if: matrix.suite == 'desktop'
+        run: |
+          git ls-files -z '*.test.mjs' '*.test.ts' '*.test.js' > "$RUNNER_TEMP/tests"
+          mapfile -d '' tests < "$RUNNER_TEMP/tests"
+          test "${#tests[@]}" -ge 3
+          test -s scripts/snow-sync-native.test.mjs
+          test -s scripts/snow-sync.test.mjs
+          test -s deploy/snow-sync/server.test.mjs
+          node --test --test-concurrency=1 "${tests[@]}" scripts/check-remote-conversations.mjs
+          export COMFY_UI_BROWSER=/usr/bin/google-chrome SNOW_UI_BROWSER=/usr/bin/google-chrome
+          node scripts/check-mobile-remote.mjs
+          npm run check:comfyui
+      - name: Verify packaged Linux runtime without publishing
+        if: matrix.suite == 'desktop'
+        run: |
+          node_modules/.bin/electron-builder --linux dir --x64 --publish never -c.electronDist="$PWD/node_modules/electron/dist"
+          npm run check:packaged-runtime -- release/linux-unpacked/resources/app.asar
+      - name: Reject changes to tracked sources
+        run: git diff --exit-code "$CANDIDATE" --
+
+  promote:
+    needs: [prepare, test]
+    if: needs.test.result == 'success' && needs.prepare.outputs.candidate != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.sha }}
+      - name: Promote only the tested commit and verify both remote tips
+        env:
+          BASE: ${{ needs.prepare.outputs.base }}
+          CANDIDATE: ${{ needs.prepare.outputs.candidate }}
+          SOURCE: ${{ needs.prepare.outputs.source }}
+        run: bash .github/scripts/snow-upstream.sh promote
