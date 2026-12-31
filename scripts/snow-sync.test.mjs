@@ -185,10 +185,13 @@ test("a lost acknowledgement and a concurrent turn don't duplicate or overwrite 
   await once(server, "listening");
   const path = join(root, "client.sqlite");
   const client = device(path, "dir");
+  const other = join(root, "other.sqlite");
+  const second = device(other, "elsewhere");
   t.after(() => {
     server.close();
     db.close();
     client.close();
+    second.close();
     rmSync(root, { recursive: true, force: true });
   });
   const config = {
@@ -218,9 +221,6 @@ test("a lost acknowledgement and a concurrent turn don't duplicate or overwrite 
     client.prepare("SELECT count(*) n FROM chat_messages").get().n,
     3,
   );
-  const other = join(root, "other.sqlite");
-  const second = device(other, "elsewhere");
-  t.after(() => second.close());
   const B = {
     ...config,
     token: issue(db, "two"),
