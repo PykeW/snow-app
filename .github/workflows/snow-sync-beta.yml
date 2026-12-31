@@ -31,7 +31,7 @@ jobs:
       candidate: ${{ steps.prepare.outputs.candidate }}
       source: ${{ steps.prepare.outputs.source }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           ref: ${{ github.sha }}
@@ -57,14 +57,15 @@ jobs:
       CARGO_INCREMENTAL: 0
       RUST_TEST_THREADS: 2
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.prepare.outputs.candidate }}
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: matrix.suite != 'rust'
         with:
           node-version: 24
+          package-manager-cache: false
       - name: Check revision and install Linux build prerequisites
         run: |
           test "$(git rev-parse HEAD)" = "$CANDIDATE"
@@ -120,7 +121,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           ref: ${{ github.sha }}
